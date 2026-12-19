@@ -58,7 +58,7 @@ func main() {
 	defer func() { _ = rClient.Close(context.Background()) }()
 
 	api := service.NewAPIClient(rClient)
-	col := collector.New(api)
+	col := collector.New(rClient, api)
 	exec := executor.New(executor.ClientAdapter{C: rClient}, cfg.PermissionModeProto(), cfg.Router.Timeout())
 
 	runner := client.NewRunner(cfg, col, exec, store, logger)

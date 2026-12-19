@@ -95,7 +95,7 @@ func TestRunnerOfflineBufferBackfillAndConfigUpdate(t *testing.T) {
 	cfg.Router.BaseURL = mockRouter.URL
 	cfg.Router.Token = "tok"
 
-	col := collector.New(service.NewAPIClient(rClient))
+	col := collector.New(rClient, service.NewAPIClient(rClient))
 	exec := executor.New(executor.ClientAdapter{C: rClient}, cfg.PermissionModeProto(), 5*time.Second)
 	runner := NewRunner(cfg, col, exec, store, nil)
 

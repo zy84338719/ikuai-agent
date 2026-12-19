@@ -102,6 +102,8 @@ message TelemetrySnapshot {
   string top_clients_json = 7;
   string protocols_json = 8;
   string notices_json = 9;
+  string homepage_json = 10;
+  string health_score_json = 11;
 }
 
 message ConfigUpdate {

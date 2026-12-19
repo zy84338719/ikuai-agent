@@ -538,6 +538,8 @@ type TelemetrySnapshot struct {
 	TopClientsJson     string `protobuf:"bytes,7,opt,name=top_clients_json" json:"top_clients_json,omitempty"`
 	ProtocolsJson      string `protobuf:"bytes,8,opt,name=protocols_json" json:"protocols_json,omitempty"`
 	NoticesJson        string `protobuf:"bytes,9,opt,name=notices_json" json:"notices_json,omitempty"`
+	HomepageJson       string `protobuf:"bytes,10,opt,name=homepage_json" json:"homepage_json,omitempty"`
+	HealthScoreJson    string `protobuf:"bytes,11,opt,name=health_score_json" json:"health_score_json,omitempty"`
 }
 
 func (x *TelemetrySnapshot) Reset() { *x = TelemetrySnapshot{} }
@@ -605,6 +607,20 @@ func (x *TelemetrySnapshot) GetProtocolsJson() string {
 func (x *TelemetrySnapshot) GetNoticesJson() string {
 	if x != nil {
 		return x.NoticesJson
+	}
+	return ""
+}
+
+func (x *TelemetrySnapshot) GetHomepageJson() string {
+	if x != nil {
+		return x.HomepageJson
+	}
+	return ""
+}
+
+func (x *TelemetrySnapshot) GetHealthScoreJson() string {
+	if x != nil {
+		return x.HealthScoreJson
 	}
 	return ""
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oekit/pkg/errors"
+	ikuaiapi "github.com/zy84338719/ikuai-api"
 	"github.com/zy84338719/ikuai-api/service"
 	agent "github.com/zy84338719/ikuai-agent/agentrpc/kitex_gen/agent"
 )
@@ -15,6 +16,7 @@ import (
 type RouterAPI interface {
 	Monitoring() *service.MonitoringService
 	Log() *service.LogService
+	RawClient() *ikuaiapi.Client
 }
 
 // Collector gathers telemetry snapshots from a local iKuai v4 router via ikuai-api.
@@ -22,9 +24,18 @@ type Collector struct {
 	api RouterAPI
 }
 
+type defaultRouterAPI struct {
+	client *ikuaiapi.Client
+	api    *service.APIClient
+}
+
+func (d defaultRouterAPI) Monitoring() *service.MonitoringService { return d.api.Monitoring() }
+func (d defaultRouterAPI) Log() *service.LogService               { return d.api.Log() }
+func (d defaultRouterAPI) RawClient() *ikuaiapi.Client            { return d.client }
+
 // New creates a Collector backed by an ikuai-api APIClient.
-func New(api *service.APIClient) *Collector {
-	return &Collector{api: api}
+func New(client *ikuaiapi.Client, api *service.APIClient) *Collector {
+	return &Collector{api: defaultRouterAPI{client: client, api: api}}
 }
 
 // NewWithAPI creates a Collector using the RouterAPI interface (for tests).
@@ -53,19 +64,82 @@ func (c *Collector) Collect(ctx context.Context) (snap *agent.TelemetrySnapshot,
 	noticesRaw, _ := c.api.Log().ListLogNotice(ctx, &service.LogNoticeListOptions{Page: 1, PageSize: 5})
 
 	clientsSummary, topClients := summarizeClients(clientsRaw)
+	homepageJSON, healthScoreJSON := collectHomepageAndHealth(ctx, c.api)
 
 	snap = &agent.TelemetrySnapshot{
 		CollectedAtUnix:   time.Now().Unix(),
 		RouterVersion:     routerVersion,
-		SystemJson:         rawOrEmpty(sysRaw),
+		SystemJson:        rawOrEmpty(sysRaw),
 		ResourcesJson:     rawOrEmpty(resRaw),
-		InterfacesJson:     rawOrEmpty(ifacesRaw),
+		InterfacesJson:    rawOrEmpty(ifacesRaw),
 		ClientsSummaryJson: clientsSummary,
-		TopClientsJson:     topClients,
+		TopClientsJson:    topClients,
 		ProtocolsJson:     rawOrEmpty(protosRaw),
 		NoticesJson:       rawOrEmpty(noticesRaw),
+		HomepageJson:      homepageJSON,
+		HealthScoreJson:   healthScoreJSON,
 	}
 	return snap, routerVersion, latencyMs, nil
+}
+
+func collectHomepageAndHealth(ctx context.Context, api RouterAPI) (homepageJSON string, healthScoreJSON string) {
+	rawCli := api.RawClient()
+	if rawCli == nil {
+		return "{}", "{}"
+	}
+	chkRaw, _ := rawCli.Get(ctx, "/iksyscheck", map[string]string{"TYPE": "data"})
+	hpHealthRaw, _ := rawCli.Get(ctx, "/homepage", map[string]string{"TYPE": "comprehensive_health"})
+	hpSysRaw, _ := rawCli.Get(ctx, "/homepage", map[string]string{"TYPE": "sysstat"})
+	hpConnRaw, _ := rawCli.Get(ctx, "/homepage", map[string]string{"TYPE": "connection_current"})
+	hpTermRaw, _ := rawCli.Get(ctx, "/homepage", map[string]string{"TYPE": "terminal"})
+
+	score := -1
+	abnormal := 0
+	for _, r := range []json.RawMessage{chkRaw, hpHealthRaw} {
+		if len(r) == 0 {
+			continue
+		}
+		var wrapper map[string]any
+		if json.Unmarshal(r, &wrapper) != nil {
+			continue
+		}
+		src := wrapper
+		if inner, ok := wrapper["data"].(map[string]any); ok {
+			src = inner
+		}
+		if v, ok := src["score"].(float64); ok {
+			score = int(v)
+		} else if v, ok := src["total_score"].(float64); ok {
+			score = int(v)
+		}
+		if v, ok := src["abnormal_count"].(float64); ok {
+			abnormal = int(v)
+		}
+	}
+
+	hb, _ := json.Marshal(map[string]any{
+		"comprehensive_health": parseAnyOrEmpty(hpHealthRaw),
+		"sysstat":              parseAnyOrEmpty(hpSysRaw),
+		"connection_current":   parseAnyOrEmpty(hpConnRaw),
+		"terminal":             parseAnyOrEmpty(hpTermRaw),
+	})
+	sb, _ := json.Marshal(map[string]any{
+		"score":          score,
+		"abnormal_count": abnormal,
+		"detail":         parseAnyOrEmpty(chkRaw),
+	})
+	return string(hb), string(sb)
+}
+
+func parseAnyOrEmpty(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return map[string]any{}
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return map[string]any{}
+	}
+	return v
 }
 
 func collectResources(ctx context.Context, mon *service.MonitoringService) (json.RawMessage, error) {
