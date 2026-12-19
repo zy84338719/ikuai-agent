@@ -1,0 +1,139 @@
+syntax = "proto3";
+
+package agent;
+
+option go_package = "github.com/zy84338719/ikuai-agent/agentrpc/kitex_gen/agent";
+
+// AgentGatewayService is the bidirectional streaming RPC between
+// edge/sidecar ikuai-agent instances and central ikuai-tools-service.
+// The Agent initiates an outbound HTTP/2 (gRPC) stream to the Server so
+// routers behind NAT/firewalls never expose management ports or tokens.
+service AgentGatewayService {
+  rpc Connect (stream AgentEnvelope) returns (stream ServerEnvelope);
+}
+
+enum PermissionMode {
+  PERMISSION_MODE_UNSPECIFIED = 0;
+  // Periodic telemetry reporting only; on-demand RPC tunnel is rejected.
+  PERMISSION_MODE_REPORT_ONLY = 1;
+  // Telemetry reporting + read-only on-demand RPC queries (GET / read ops).
+  PERMISSION_MODE_READ_PROXY = 2;
+  // Telemetry reporting + audited read/write on-demand RPC ops.
+  PERMISSION_MODE_FULL_CONTROL = 3;
+}
+
+message AgentEnvelope {
+  oneof payload {
+    AgentRegister register = 1;
+    AgentHeartbeat heartbeat = 2;
+    TelemetryBatch telemetry = 3;
+    RPCResponse rpc_resp = 4;
+  }
+}
+
+message ServerEnvelope {
+  oneof payload {
+    RegisterAck ack = 1;
+    ConfigUpdate config = 2;
+    RPCRequest rpc_req = 3;
+    Ping ping = 4;
+  }
+}
+
+message AgentRegister {
+  // One-time enrollment token created in ikuai-tools-service UI/API.
+  string enrollment_token = 1;
+  // Stable agent ID returned on first pairing; empty on initial enrollment.
+  string agent_id = 2;
+  // HMAC-SHA256 hex signature over SignRegister(agent_id, seq, timestamp_unix, nonce).
+  string signature = 3;
+  uint64 seq = 4;
+  int64 timestamp_unix = 5;
+  string nonce = 6;
+
+  string hostname = 7;
+  string version = 8;
+  string router_name = 9;
+  string router_version = 10;
+  PermissionMode permission_mode = 11;
+  repeated string capabilities = 12;
+}
+
+message RegisterAck {
+  bool ok = 1;
+  string msg = 2;
+  string agent_id = 3;
+  string router_id = 4;
+  // Returned on first enrollment (or secret rotation); persisted locally on Agent.
+  string secret_key = 5;
+  int32 report_interval_sec = 6;
+  PermissionMode effective_permission = 7;
+}
+
+message AgentHeartbeat {
+  uint64 seq = 1;
+  int64 timestamp_unix = 2;
+  bool router_online = 3;
+  int64 router_latency_ms = 4;
+  int32 buffered_reports = 5;
+  int64 uptime_sec = 6;
+  string router_version = 7;
+}
+
+message TelemetryBatch {
+  uint64 seq = 1;
+  int64 sent_at_unix = 2;
+  // True when replaying locally buffered snapshots after a disconnect.
+  bool is_backfill = 3;
+  repeated TelemetrySnapshot samples = 4;
+  // Optional gzip-compressed JSON array of TelemetrySnapshot when gzip_compressed=true.
+  bool gzip_compressed = 5;
+  bytes samples_gz = 6;
+}
+
+message TelemetrySnapshot {
+  int64 collected_at_unix = 1;
+  string router_version = 2;
+  // Raw JSON payloads gathered via ikuai-api SDK on the local network.
+  string system_json = 3;
+  string resources_json = 4;
+  string interfaces_json = 5;
+  string clients_summary_json = 6;
+  string top_clients_json = 7;
+  string protocols_json = 8;
+  string notices_json = 9;
+}
+
+message ConfigUpdate {
+  int32 report_interval_sec = 1;
+  bool paused = 2;
+  PermissionMode effective_permission = 3;
+}
+
+message RPCRequest {
+  string req_id = 1;
+  string method = 2;      // GET, POST, PUT, PATCH, DELETE
+  string group = 3;       // monitoring, interfaces, network, security, routing, objects, vpn, auth, wireless, system, advanced, log
+  string operation = 4;   // logical operation name from whitelist or raw path when operation=="raw"
+  string path = 5;        // raw v4 path (e.g. /monitoring/system) when operation=="raw"
+  string query_json = 6;  // JSON map[string]string
+  string body_json = 7;   // JSON body for write operations
+  int32 timeout_ms = 8;
+  bool dry_run = 9;
+  string signature = 10;
+  int64 timestamp_unix = 11;
+}
+
+message RPCResponse {
+  string req_id = 1;
+  bool ok = 2;
+  int32 http_status = 3;
+  int32 ikuai_code = 4;
+  string msg = 5;
+  string body_json = 6;
+  int64 elapsed_ms = 7;
+}
+
+message Ping {
+  int64 timestamp_unix = 1;
+}

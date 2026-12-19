@@ -1,0 +1,8 @@
+.DS_Store
+data/
+logs/
+bin/
+*.db
+*.db-shm
+*.db-wal
+etc/agent.yaml

@@ -1,0 +1,34 @@
+agent:
+  server_addr: "127.0.0.1:9898"           # ikuai-tools-service Kitex AgentGateway address (e.g. hub.example.com:443)
+  service_name: "ikuai-agent-gateway"
+  insecure: true                          # false for production TLS (443)
+  # ca_cert: "etc/ca.crt"
+  # client_cert: "etc/client.crt"
+  # client_key: "etc/client.key"
+  enrollment_token: ""                    # One-time pairing token created in ikuai-tools-service UI
+  permission_mode: "read_proxy"           # report_only | read_proxy | full_control (local ceiling wins!)
+  report_interval_sec: 15                 # Default telemetry interval (server can boost to 5s while viewing)
+  heartbeat_interval_sec: 15
+  gzip_threshold_bytes: 2048
+  rpc_timeout_sec: 20
+  max_concurrent_rpc: 8
+  buffer_path: "data/agent-state.db"      # Local SQLite store for pairing state + offline telemetry queue
+  max_buffer_items: 2000
+  max_backfill_batch: 20
+  reconnect_min_ms: 1000
+  reconnect_max_ms: 30000
+
+router:
+  name: "branch-router-01"                # Display name registered on central server
+  base_url: "https://10.10.30.254"        # Local iKuai v4 router URL (never leaves this host)
+  token: ""                               # Personal API Token from iKuai UI (System -> Auth -> API Token)
+  insecure: true                          # Router self-signed cert
+  timeout_sec: 15
+
+log:
+  level: "info"
+  filename: ""
+  max_size: 100
+  max_backups: 7
+  max_age: 14
+  compress: true
