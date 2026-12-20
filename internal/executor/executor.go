@@ -181,8 +181,10 @@ func resolveRequest(req *agent.RPCRequest, method string) (string, map[string]st
 	if !strings.HasPrefix(targetPath, "/") {
 		targetPath = "/" + targetPath
 	}
-	// Strip /api/v4.0 prefix if caller supplied it.
-	targetPath = strings.TrimPrefix(targetPath, "/api/v4.0")
+	// Strip /api/v4.0 prefix if caller supplied it (keep /Action/* intact for Docker/VM calls).
+	if !strings.HasPrefix(targetPath, "/Action/") {
+		targetPath = strings.TrimPrefix(targetPath, "/api/v4.0")
+	}
 
 	// Validate allowed domain prefixes.
 	if !isAllowedPath(method, targetPath) {
@@ -220,6 +222,7 @@ var allowedReadPrefixes = []string{
 	"/system/",
 	"/advanced/",
 	"/advanced-service/",
+	"/Action/",
 }
 
 func isAllowedPath(method, p string) bool {
