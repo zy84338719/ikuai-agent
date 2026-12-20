@@ -218,6 +218,7 @@ var allowedReadPrefixes = []string{
 	"/wireless/",
 	"/system/",
 	"/advanced/",
+	"/advanced-service/",
 }
 
 func isAllowedPath(method, p string) bool {
