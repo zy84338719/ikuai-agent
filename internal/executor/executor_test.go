@@ -94,4 +94,43 @@ func TestExecutorPermissionTiers(t *testing.T) {
 	if resp := exFull.Execute(ctx, travReq, secret); resp.Ok || resp.HttpStatus != http.StatusBadRequest {
 		t.Fatalf("expected 400 for traversal path, got %+v", resp)
 	}
+
+	// 4. advanced-service endpoints are permitted and credentials are redacted in responses.
+	advReq := &agent.RPCRequest{
+		ReqId: "r6", Method: "GET", Operation: "raw", Path: "/advanced-service/snmpd-config", TimestampUnix: now,
+		Signature: agentrpc.SignRPCRequest(secret, "r6", "GET", "", "raw", "/advanced-service/snmpd-config", now),
+	}
+	if resp := exRead.Execute(ctx, advReq, secret); !resp.Ok || fake.lastPath != "/advanced-service/snmpd-config" {
+		t.Fatalf("expected /advanced-service/snmpd-config permitted, got %+v", resp)
+	}
+}
+
+type leakingRouter struct{}
+
+func (leakingRouter) Get(_ context.Context, _ string, _ map[string]string) (json.RawMessage, error) {
+	return json.RawMessage(`{"token":"sk-secrettoken1234567890","ok":true}`), nil
+}
+func (leakingRouter) Post(_ context.Context, _ string, _ any) (json.RawMessage, error) { return nil, nil }
+func (leakingRouter) Put(_ context.Context, _ string, _ any) (json.RawMessage, error)  { return nil, nil }
+func (leakingRouter) Patch(_ context.Context, _ string, _ any) (json.RawMessage, error) {
+	return nil, nil
+}
+func (leakingRouter) Delete(_ context.Context, _ string) (json.RawMessage, error) { return nil, nil }
+
+func TestExecutorRedactsSensitivePayload(t *testing.T) {
+	ctx := context.Background()
+	secret := "agent-shared-secret"
+	ex := New(leakingRouter{}, agent.PermissionMode_PERMISSION_MODE_READ_PROXY, time.Second)
+	now := time.Now().Unix()
+	req := &agent.RPCRequest{
+		ReqId: "r7", Method: "GET", Operation: "raw", Path: "/monitoring/system", TimestampUnix: now,
+		Signature: agentrpc.SignRPCRequest(secret, "r7", "GET", "", "raw", "/monitoring/system", now),
+	}
+	resp := ex.Execute(ctx, req, secret)
+	if !resp.Ok {
+		t.Fatalf("expected ok response, got %+v", resp)
+	}
+	if resp.BodyJson == "" || resp.BodyJson == `{"token":"sk-secrettoken1234567890","ok":true}` {
+		t.Fatalf("expected credential to be redacted in agent RPC response, got %s", resp.BodyJson)
+	}
 }

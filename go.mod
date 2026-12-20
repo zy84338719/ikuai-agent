@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/cloudwego/kitex v0.16.4
 	github.com/cloudwego/prutal v0.1.3
+	github.com/oagentkit/guardx v0.34.0
 	github.com/oekit/concurrency v0.51.0
 	github.com/oekit/core v0.23.1
 	github.com/oekit/logx v0.15.1

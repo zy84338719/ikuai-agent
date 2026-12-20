@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oagentkit/guardx/logredact"
 	"github.com/oekit/pkg/errors"
 	"github.com/zy84338719/ikuai-agent/agentrpc"
 	agent "github.com/zy84338719/ikuai-agent/agentrpc/kitex_gen/agent"
@@ -152,7 +153,7 @@ func (e *Executor) Execute(ctx context.Context, req *agent.RPCRequest, sharedSec
 			Ok:         false,
 			HttpStatus: int32(status),
 			IkuaiCode:  int32(code),
-			Msg:        msg,
+			Msg:        logredact.Redact(msg),
 			ElapsedMs:  time.Since(start).Milliseconds(),
 		}
 	}
@@ -163,7 +164,7 @@ func (e *Executor) Execute(ctx context.Context, req *agent.RPCRequest, sharedSec
 		HttpStatus: http.StatusOK,
 		IkuaiCode:  0,
 		Msg:        "ok",
-		BodyJson:   string(raw),
+		BodyJson:   logredact.Redact(string(raw)),
 		ElapsedMs:  time.Since(start).Milliseconds(),
 	}
 }
