@@ -160,10 +160,28 @@ func (r *Runner) runSession(ctx context.Context, connect ConnectFunc) error {
 		return errors.Wrap(err, "send register")
 	}
 
-	// 2. Wait for RegisterAck before starting telemetry/RPC loops.
-	first, err := stream.Recv()
-	if err != nil {
-		return errors.Wrap(err, "recv register ack")
+	// 2. Wait for RegisterAck with a bounded handshake timeout so a stalled
+	// central server cannot hang the reconnect loop indefinitely.
+	type recvRes struct {
+		env *agent.ServerEnvelope
+		err error
+	}
+	ackCh := make(chan recvRes, 1)
+	async.GoSafe(func() {
+		env, rerr := stream.Recv()
+		ackCh <- recvRes{env: env, err: rerr}
+	})
+	var first *agent.ServerEnvelope
+	select {
+	case rr := <-ackCh:
+		if rr.err != nil {
+			return errors.Wrap(rr.err, "recv register ack")
+		}
+		first = rr.env
+	case <-time.After(15 * time.Second):
+		return errors.New("register ack handshake timeout")
+	case <-streamCtx.Done():
+		return nil
 	}
 	ack := first.GetAck()
 	if ack == nil || !ack.Ok {
@@ -215,7 +233,11 @@ func (r *Runner) runSession(ctx context.Context, connect ConnectFunc) error {
 	errCh := make(chan error, 4)
 
 	// 3. Server -> Agent recv loop (ConfigUpdate, Ping, RPCRequest).
-	sem := make(chan struct{}, r.cfg.Agent.MaxConcurrentRPC)
+	maxRPC := r.cfg.Agent.MaxConcurrentRPC
+	if maxRPC <= 0 {
+		maxRPC = 16
+	}
+	sem := make(chan struct{}, maxRPC)
 	async.GoSafe(func() {
 		for {
 			env, recvErr := stream.Recv()
