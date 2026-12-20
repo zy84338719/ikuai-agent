@@ -10,7 +10,7 @@ require (
 	github.com/oekit/core v0.23.1
 	github.com/oekit/logx v0.15.1
 	github.com/oekit/pkg v0.83.0
-	github.com/zy84338719/ikuai-api v1.5.0
+	github.com/zy84338719/ikuai-api v1.6.0
 	modernc.org/sqlite v1.64.0
 )
 
