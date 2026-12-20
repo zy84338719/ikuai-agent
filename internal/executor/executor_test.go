@@ -134,3 +134,25 @@ func TestExecutorRedactsSensitivePayload(t *testing.T) {
 		t.Fatalf("expected credential to be redacted in agent RPC response, got %s", resp.BodyJson)
 	}
 }
+
+func TestExecutorBlocksPathTraversalAndControlChars(t *testing.T) {
+	ctx := context.Background()
+	ex := New(&fakeRouter{}, agent.PermissionMode_PERMISSION_MODE_FULL_CONTROL, time.Second)
+	badPaths := []string{
+		"/monitoring/../system/backup",
+		"/monitoring//system",
+		`/monitoring\..\system`,
+		"/monitoring/system\r\nX-Inject: 1",
+		"https://evil.example/monitoring/system",
+	}
+	for _, p := range badPaths {
+		now := time.Now().Unix()
+		req := &agent.RPCRequest{
+			ReqId: "bad", Method: "GET", Operation: "raw", Path: p, TimestampUnix: now,
+		}
+		resp := ex.Execute(ctx, req, "")
+		if resp.Ok || resp.HttpStatus != 400 {
+			t.Errorf("path %q was not rejected with 400: %+v", p, resp)
+		}
+	}
+}

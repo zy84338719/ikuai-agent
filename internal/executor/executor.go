@@ -170,14 +170,23 @@ func (e *Executor) Execute(ctx context.Context, req *agent.RPCRequest, sharedSec
 }
 
 func resolveRequest(req *agent.RPCRequest, method string) (string, map[string]string, any, error) {
-	targetPath := strings.TrimSpace(req.Path)
-	if targetPath == "" {
+	rawPath := req.Path
+	if rawPath == "" {
 		return "", nil, nil, errors.New("empty rpc path")
 	}
-	// Prevent SSRF / path traversal in cross-network RPC requests.
-	if strings.Contains(targetPath, "://") || strings.Contains(targetPath, "..") || strings.ContainsAny(targetPath, "\r\n") {
+	// Prevent SSRF / path traversal / control characters (including trailing CRLF) before trimming.
+	if strings.Contains(rawPath, "://") ||
+		strings.Contains(rawPath, "..") ||
+		strings.Contains(rawPath, "\\") ||
+		strings.Contains(rawPath, "//") {
 		return "", nil, nil, errors.New("illegal rpc path")
 	}
+	for i := 0; i < len(rawPath); i++ {
+		if rawPath[i] < 0x20 || rawPath[i] == 0x7f || rawPath[i] == ' ' {
+			return "", nil, nil, errors.New("illegal rpc path")
+		}
+	}
+	targetPath := strings.TrimSpace(rawPath)
 	if !strings.HasPrefix(targetPath, "/") {
 		targetPath = "/" + targetPath
 	}
