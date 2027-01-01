@@ -10,13 +10,13 @@ import (
 
 	"github.com/oagentkit/guardx/logredact"
 	"github.com/oekit/logx"
-	ikuaiapi "github.com/zy84338719/ikuai-api"
-	"github.com/zy84338719/ikuai-api/service"
 	"github.com/zy84338719/ikuai-agent/internal/buffer"
 	"github.com/zy84338719/ikuai-agent/internal/client"
 	"github.com/zy84338719/ikuai-agent/internal/collector"
 	"github.com/zy84338719/ikuai-agent/internal/config"
 	"github.com/zy84338719/ikuai-agent/internal/executor"
+	ikuaiapi "github.com/zy84338719/ikuai-api"
+	"github.com/zy84338719/ikuai-api/service"
 )
 
 func main() {
@@ -83,7 +83,7 @@ func main() {
 
 func initLogger(cfg config.LogConfig) logx.Logger {
 	lvl := logx.ParseLogLevelOr(cfg.Level, logx.LevelInfo)
-	base := logx.NewStdLogger("ikuai-agent", lvl)
+	base := logx.NewStdLogger("ikuai-agent", logx.WithStdLevel(lvl))
 	return logx.WithFilter(base, logx.FilterKey("token", "password", "secret", "api_key", "apikey"))
 }
 

@@ -6,7 +6,9 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,8 +16,12 @@ import (
 	kclient "github.com/cloudwego/kitex/client"
 	"github.com/oekit/concurrency/async"
 	"github.com/oekit/concurrency/retry"
+	nnskitex "github.com/oekit/kitex/nns/kitex"
 	"github.com/oekit/logx"
+	nns "github.com/oekit/nns"
+	nnsnacos "github.com/oekit/nns/nacos"
 	"github.com/oekit/pkg/errors"
+	"github.com/oekit/registry"
 	"github.com/zy84338719/ikuai-agent/agentrpc"
 	agent "github.com/zy84338719/ikuai-agent/agentrpc/kitex_gen/agent"
 	"github.com/zy84338719/ikuai-agent/agentrpc/kitex_gen/agent/agentgatewayservice"
@@ -37,16 +43,16 @@ type Runner struct {
 	store     *buffer.Store
 	logger    logx.Logger
 
-	seq                atomic.Uint64
-	intervalSec        atomic.Int32
-	paused             atomic.Bool
-	routerOnline       atomic.Bool
-	routerLatencyMs    atomic.Int64
-	routerVersion      atomic.Value
-	enrolledMu         sync.RWMutex
-	agentID            string
-	routerID           string
-	secretKey          string
+	seq             atomic.Uint64
+	intervalSec     atomic.Int32
+	paused          atomic.Bool
+	routerOnline    atomic.Bool
+	routerLatencyMs atomic.Int64
+	routerVersion   atomic.Value
+	enrolledMu      sync.RWMutex
+	agentID         string
+	routerID        string
+	secretKey       string
 }
 
 // NewRunner wires the Agent runtime components.
@@ -58,7 +64,7 @@ func NewRunner(
 	logger logx.Logger,
 ) *Runner {
 	if logger == nil {
-		logger = logx.NewStdLogger("ikuai-agent", logx.LevelInfo)
+		logger = logx.NewStdLogger("ikuai-agent", logx.WithStdLevel(logx.LevelInfo))
 	}
 	r := &Runner{
 		cfg:       cfg,
@@ -78,8 +84,17 @@ type ConnectFunc func(ctx context.Context) (agentgatewayservice.AgentGatewayServ
 // Run dials the central server and keeps the bidirectional stream alive until ctx cancels.
 func (r *Runner) Run(ctx context.Context) error {
 	opts := []kclient.Option{
-		kclient.WithHostPorts(r.cfg.Agent.ServerAddr),
 		kclient.WithRPCTimeout(0), // streaming RPC is long-lived; per-RPC timeouts handled inside stream
+	}
+	// Optional Nacos service discovery (oekit NNS): resolve agent.service_name via
+	// the registry with agent.server_addr as the static fallback, so a registry
+	// outage still connects. Without nacos.addr the client dials server_addr directly.
+	if r.cfg.NacosEnabled() {
+		if nnsc := r.initNacosDiscovery(ctx, &opts); nnsc != nil {
+			defer func() { _ = nnsc.Close(context.Background()) }()
+		}
+	} else {
+		opts = append(opts, kclient.WithHostPorts(r.cfg.Agent.ServerAddr))
 	}
 	if !r.cfg.Agent.Insecure {
 		tlsCfg, err := loadClientTLS(r.cfg.Agent.CACert, r.cfg.Agent.ClientCert, r.cfg.Agent.ClientKey)
@@ -95,6 +110,44 @@ func (r *Runner) Run(ctx context.Context) error {
 	return r.RunWithConnector(ctx, func(dialCtx context.Context) (agentgatewayservice.AgentGatewayService_ConnectClient, error) {
 		return cli.Connect(dialCtx)
 	})
+}
+
+// initNacosDiscovery wires the Kitex resolver backed by oekit NNS (Nacos) for the
+// gateway service name and returns the NNS client to close when Run returns.
+// A nil client with static host ports is the degrade path: an unreachable
+// registry must not stop the agent from reaching the gateway.
+func (r *Runner) initNacosDiscovery(ctx context.Context, opts *[]kclient.Option) *nns.NNSClient {
+	svcName := r.cfg.Agent.ServiceName
+	var nnsOpts []nns.NNSOption
+	if insts := staticGatewayInstances(svcName, r.cfg.Agent.ServerAddr); len(insts) > 0 {
+		// Registry-first with static fallback: discovery wins when healthy,
+		// server_addr covers registry outages (production shape).
+		nnsOpts = append(nnsOpts, nns.WithStaticFallback(svcName, insts))
+	}
+	nnsc := nnsnacos.New(r.cfg.Nacos, nnsOpts...)
+	if err := nnsc.Init(ctx, "ikuai-agent", []string{svcName}); err != nil {
+		r.logger.Warn("nacos discovery init failed; falling back to static server_addr", "err", err)
+		_ = nnsc.Close(context.Background())
+		*opts = append(*opts, kclient.WithHostPorts(r.cfg.Agent.ServerAddr))
+		return nil
+	}
+	r.logger.Info("nacos service discovery enabled", "gateway_service", svcName, "nacos_addr", r.cfg.Nacos.Addr)
+	*opts = append(*opts, kclient.WithResolver(nnskitex.NewResolver(nnsc.ServiceClient())))
+	return nnsc
+}
+
+// staticGatewayInstances converts a "host:port" fallback address into NNS static
+// instances for the gateway service.
+func staticGatewayInstances(service, addr string) []registry.Instance {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 {
+		return nil
+	}
+	return []registry.Instance{{Service: service, IP: host, Port: port}}
 }
 
 // RunWithConnector executes the reconnect loop using a provided ConnectFunc.

@@ -25,6 +25,19 @@ router:
   insecure: true                          # Router self-signed cert
   timeout_sec: 15
 
+# Optional Nacos service discovery (oekit registry/nacos + NNS).
+# When addr is set the agent resolves agent.service_name ("ikuai-agent-gateway")
+# through Nacos and dials a healthy instance; agent.server_addr stays as the
+# static fallback when the registry is down. Empty addr = direct dial (default).
+nacos:
+  addr: ""                      # e.g. "nacos.example.com:8848"
+  context_path: "/nacos"
+  namespace_id: ""
+  group: "DEFAULT_GROUP"
+  username: ""
+  password: ""
+  grpc_port: 0
+
 log:
   level: "info"
   filename: ""
