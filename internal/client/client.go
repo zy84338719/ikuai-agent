@@ -31,7 +31,7 @@ import (
 	"github.com/zy84338719/ikuai-agent/internal/executor"
 )
 
-const AgentVersion = "0.1.0"
+const AgentVersion = "2.1.0"
 
 // Runner maintains the persistent outbound Kitex bidirectional stream from this
 // Agent to central ikuai-tools-service: handling enrollment, telemetry reporting,
